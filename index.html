@@ -1,0 +1,530 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Theremin Visuale</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;1,300&family=Space+Mono:wght@400&display=swap');
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #03020a;
+    --text: #e8e0f0;
+    --accent: #b07aff;
+    --dim: rgba(232,224,240,0.35);
+  }
+
+  html, body {
+    width: 100%; height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Space Mono', monospace;
+    overflow: hidden;
+    cursor: none;
+  }
+
+  /* ── ONBOARDING ── */
+  #onboarding {
+    position: fixed; inset: 0;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    gap: 2.4rem;
+    background: var(--bg);
+    z-index: 100;
+    transition: opacity 0.8s ease, visibility 0.8s ease;
+  }
+  #onboarding.hidden { opacity: 0; visibility: hidden; }
+
+  .title-block { text-align: center; }
+  .title-block h1 {
+    font-family: 'Cormorant Garamond', serif;
+    font-style: italic;
+    font-weight: 300;
+    font-size: clamp(2.6rem, 6vw, 5rem);
+    letter-spacing: 0.04em;
+    color: var(--text);
+    line-height: 1.1;
+  }
+  .title-block p {
+    margin-top: 0.6rem;
+    font-size: 0.65rem;
+    letter-spacing: 0.22em;
+    text-transform: uppercase;
+    color: var(--dim);
+  }
+
+  /* floating hand SVG */
+  .hand-hint {
+    animation: float 3s ease-in-out infinite;
+  }
+  @keyframes float {
+    0%,100% { transform: translateY(0px); }
+    50%      { transform: translateY(-18px); }
+  }
+
+  .instruction {
+    font-size: 0.62rem;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: var(--dim);
+    animation: pulse-text 2.5s ease-in-out infinite;
+  }
+  @keyframes pulse-text {
+    0%,100% { opacity: 0.4; }
+    50%      { opacity: 1; }
+  }
+
+  /* ── MAIN STAGE ── */
+  #stage {
+    position: fixed; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+  }
+
+  /* video hidden behind canvas */
+  #video {
+    position: absolute;
+    width: 1px; height: 1px;
+    opacity: 0; pointer-events: none;
+  }
+
+  #canvas {
+    position: absolute; inset: 0;
+    width: 100%; height: 100%;
+  }
+
+  /* ── HUD ── */
+  #hud {
+    position: fixed;
+    bottom: 2rem; left: 50%;
+    transform: translateX(-50%);
+    display: flex; gap: 3rem;
+    align-items: flex-end;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 1s ease;
+  }
+  #hud.visible { opacity: 1; }
+
+  .hud-item {
+    display: flex; flex-direction: column;
+    align-items: center; gap: 0.3rem;
+  }
+  .hud-bar-wrap {
+    width: 3px; height: 48px;
+    background: rgba(255,255,255,0.07);
+    border-radius: 2px;
+    overflow: hidden;
+    display: flex; align-items: flex-end;
+  }
+  .hud-bar {
+    width: 100%;
+    background: var(--accent);
+    border-radius: 2px;
+    transition: height 0.1s linear;
+  }
+  .hud-label {
+    font-size: 0.48rem;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: var(--dim);
+    writing-mode: horizontal-tb;
+  }
+
+  #note-display {
+    position: fixed;
+    top: 2.2rem; left: 50%;
+    transform: translateX(-50%);
+    font-family: 'Cormorant Garamond', serif;
+    font-style: italic;
+    font-size: 3.5rem;
+    font-weight: 300;
+    color: var(--text);
+    opacity: 0;
+    transition: opacity 0.3s ease;
+    pointer-events: none;
+    letter-spacing: 0.05em;
+    text-shadow: 0 0 40px rgba(176,122,255,0.6);
+  }
+
+  /* custom cursor dot */
+  #cursor {
+    position: fixed;
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    background: var(--accent);
+    pointer-events: none;
+    transform: translate(-50%, -50%);
+    z-index: 999;
+    mix-blend-mode: screen;
+    transition: transform 0.05s linear;
+  }
+</style>
+</head>
+<body>
+
+<!-- cursor -->
+<div id="cursor"></div>
+
+<!-- ONBOARDING -->
+<div id="onboarding">
+  <div class="title-block">
+    <h1>Theremin Visuale</h1>
+    <p>Strumento senza tasti — suona con la luce</p>
+  </div>
+
+  <svg class="hand-hint" width="90" height="110" viewBox="0 0 90 110" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <linearGradient id="hg" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#b07aff" stop-opacity="0.9"/>
+        <stop offset="100%" stop-color="#7040cc" stop-opacity="0.3"/>
+      </linearGradient>
+    </defs>
+    <!-- palm -->
+    <rect x="22" y="54" width="46" height="44" rx="12" fill="url(#hg)" opacity="0.7"/>
+    <!-- thumb -->
+    <rect x="10" y="62" width="14" height="28" rx="7" fill="url(#hg)" opacity="0.7"/>
+    <!-- index -->
+    <rect x="24" y="20" width="12" height="40" rx="6" fill="url(#hg)" opacity="0.7"/>
+    <!-- middle -->
+    <rect x="39" y="12" width="12" height="46" rx="6" fill="url(#hg)" opacity="0.7"/>
+    <!-- ring -->
+    <rect x="54" y="20" width="12" height="40" rx="6" fill="url(#hg)" opacity="0.7"/>
+    <!-- pinky -->
+    <rect x="66" y="34" width="10" height="30" rx="5" fill="url(#hg)" opacity="0.7"/>
+  </svg>
+
+  <p class="instruction">porta la mano davanti alla telecamera</p>
+</div>
+
+<!-- STAGE -->
+<div id="stage">
+  <video id="video" autoplay muted playsinline></video>
+  <canvas id="canvas"></canvas>
+</div>
+
+<!-- HUD -->
+<div id="hud">
+  <div class="hud-item">
+    <div class="hud-bar-wrap"><div class="hud-bar" id="bar-freq" style="height:50%"></div></div>
+    <div class="hud-label">Tono</div>
+  </div>
+  <div class="hud-item">
+    <div class="hud-bar-wrap"><div class="hud-bar" id="bar-vol" style="height:50%"></div></div>
+    <div class="hud-label">Volume</div>
+  </div>
+  <div class="hud-item">
+    <div class="hud-bar-wrap"><div class="hud-bar" id="bar-spread" style="height:50%"></div></div>
+    <div class="hud-label">Chorus</div>
+  </div>
+</div>
+
+<div id="note-display">—</div>
+
+<!-- LIBS -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1646424915/hands.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils@0.3.1640029074/camera_utils.js" crossorigin="anonymous"></script>
+
+<script>
+// ── cursor ──────────────────────────────────────────────────
+const cursorEl = document.getElementById('cursor');
+document.addEventListener('mousemove', e => {
+  cursorEl.style.left = e.clientX + 'px';
+  cursorEl.style.top  = e.clientY + 'px';
+});
+
+// ── canvas setup ────────────────────────────────────────────
+const canvas = document.getElementById('canvas');
+const ctx    = canvas.getContext('2d');
+
+function resize() {
+  canvas.width  = window.innerWidth;
+  canvas.height = window.innerHeight;
+}
+resize();
+window.addEventListener('resize', resize);
+
+// ── pentatonic scale (A minor pentatonic, multiple octaves) ─
+const PENTA_NOTES = [];
+const BASE_NOTES  = [220, 261.63, 293.66, 329.63, 392, 440];
+for (let oct = 0; oct < 4; oct++) {
+  BASE_NOTES.forEach(f => PENTA_NOTES.push(f * Math.pow(2, oct)));
+}
+
+function quantize(normX) {
+  const idx = Math.round(normX * (PENTA_NOTES.length - 1));
+  return PENTA_NOTES[Math.max(0, Math.min(PENTA_NOTES.length - 1, idx))];
+}
+
+function noteNameFromFreq(freq) {
+  const NAMES = ['A','A#','B','C','C#','D','D#','E','F','F#','G','G#'];
+  const semis  = Math.round(12 * Math.log2(freq / 440));
+  const note   = ((semis % 12) + 12) % 12;
+  const octave = Math.floor(semis / 12) + 4;
+  return NAMES[note] + octave;
+}
+
+// ── color from frequency ─────────────────────────────────────
+function freqToHue(freq) {
+  const min = PENTA_NOTES[0];
+  const max = PENTA_NOTES[PENTA_NOTES.length - 1];
+  const t   = Math.log2(freq / min) / Math.log2(max / min);
+  // blue(240) → violet(280) → magenta(310) → orange(30)
+  const hue = 240 + t * 170;
+  return hue > 360 ? hue - 360 : hue;
+}
+
+// ── Tone.js synth ────────────────────────────────────────────
+let synthReady = false;
+let synth, chorus, reverb, analyser, analyserBuffer;
+
+async function initAudio() {
+  if (synthReady) return;
+  await Tone.start();
+
+  analyser = new Tone.Analyser('waveform', 256);
+  analyserBuffer = new Float32Array(256);
+
+  reverb = new Tone.Reverb({ decay: 4.5, wet: 0.55 });
+  await reverb.generate();
+
+  chorus = new Tone.Chorus({ frequency: 3.5, delayTime: 3.5, depth: 0.5, wet: 0 }).start();
+
+  synth = new Tone.Synth({
+    oscillator: { type: 'sine' },
+    envelope:   { attack: 0.12, decay: 0.1, sustain: 1, release: 0.4 },
+    volume: -18
+  });
+
+  synth.chain(chorus, reverb, analyser, Tone.Destination);
+  synthReady = true;
+}
+
+// ── particles ────────────────────────────────────────────────
+const particles = [];
+
+function spawnParticles(x, y, hue, count) {
+  for (let i = 0; i < count; i++) {
+    const angle = Math.random() * Math.PI * 2;
+    const speed = 0.3 + Math.random() * 2.2;
+    particles.push({
+      x, y,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed,
+      life: 1,
+      decay: 0.012 + Math.random() * 0.012,
+      size: 1.5 + Math.random() * 3,
+      hue
+    });
+  }
+}
+
+function updateParticles() {
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.x += p.vx;
+    p.y += p.vy;
+    p.vy += 0.02; // soft gravity
+    p.life -= p.decay;
+    if (p.life <= 0) { particles.splice(i, 1); continue; }
+    const r = p.size * p.life;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+    ctx.fillStyle = `hsla(${p.hue}, 80%, 68%, ${p.life * 0.6})`;
+    ctx.fill();
+  }
+}
+
+// ── ring ─────────────────────────────────────────────────────
+let ringRadius = 0;
+
+function drawRing(cx, cy, hue) {
+  if (!analyser) return;
+  const waveform = analyser.getValue();
+  let rms = 0;
+  for (const s of waveform) rms += s * s;
+  rms = Math.sqrt(rms / waveform.length);
+  const target = 20 + rms * 600;
+  ringRadius += (target - ringRadius) * 0.18;
+
+  ctx.beginPath();
+  ctx.arc(cx, cy, ringRadius, 0, Math.PI * 2);
+  ctx.strokeStyle = `hsla(${hue}, 70%, 72%, 0.55)`;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  // inner glow ring
+  ctx.beginPath();
+  ctx.arc(cx, cy, ringRadius * 0.55, 0, Math.PI * 2);
+  ctx.strokeStyle = `hsla(${hue}, 80%, 85%, 0.18)`;
+  ctx.lineWidth = 0.8;
+  ctx.stroke();
+}
+
+// ── skeleton ─────────────────────────────────────────────────
+const CONNECTIONS = [
+  [0,1],[1,2],[2,3],[3,4],
+  [0,5],[5,6],[6,7],[7,8],
+  [0,9],[9,10],[10,11],[11,12],
+  [0,13],[13,14],[14,15],[15,16],
+  [0,17],[17,18],[18,19],[19,20],
+  [5,9],[9,13],[13,17]
+];
+
+function drawSkeleton(lms, hue, alpha) {
+  const W = canvas.width, H = canvas.height;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  for (const [a, b] of CONNECTIONS) {
+    const p1 = lms[a], p2 = lms[b];
+    ctx.beginPath();
+    ctx.moveTo((1 - p1.x) * W, p1.y * H);
+    ctx.lineTo((1 - p2.x) * W, p2.y * H);
+    ctx.strokeStyle = `hsla(${hue}, 60%, 72%, 0.5)`;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
+  for (const lm of lms) {
+    ctx.beginPath();
+    ctx.arc((1 - lm.x) * W, lm.y * H, 2.5, 0, Math.PI * 2);
+    ctx.fillStyle = `hsla(${hue}, 80%, 80%, 0.8)`;
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+// ── state ─────────────────────────────────────────────────────
+let handVisible  = false;
+let fadeOutTimer = null;
+let lastFreq     = 440;
+let noteShown    = false;
+const noteEl     = document.getElementById('note-display');
+const hudEl      = document.getElementById('hud');
+const onboarding = document.getElementById('onboarding');
+const barFreq    = document.getElementById('bar-freq');
+const barVol     = document.getElementById('bar-vol');
+const barSpread  = document.getElementById('bar-spread');
+
+// ── main render loop ──────────────────────────────────────────
+let animFrameId;
+let currentHue = 240;
+let handCX = -999, handCY = -999;
+
+function renderFrame() {
+  animFrameId = requestAnimationFrame(renderFrame);
+
+  // motion blur
+  ctx.fillStyle = 'rgba(3,2,10,0.07)';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  if (handVisible) {
+    updateParticles();
+    spawnParticles(handCX, handCY, currentHue, 12);
+    drawRing(handCX, handCY, currentHue);
+  } else {
+    updateParticles();
+  }
+}
+renderFrame();
+
+// ── MediaPipe hands ───────────────────────────────────────────
+const videoEl = document.getElementById('video');
+
+function lerp(a, b, t) { return a + (b - a) * t; }
+
+function onResults(results) {
+  if (!results.multiHandLandmarks || results.multiHandLandmarks.length === 0) {
+    // hand lost
+    if (handVisible) {
+      handVisible = false;
+      if (synthReady) {
+        synth.triggerRelease('+0.05');
+        setTimeout(() => { if (!handVisible && synthReady) synth.volume.rampTo(-60, 0.3); }, 50);
+      }
+      noteEl.style.opacity = 0;
+    }
+    return;
+  }
+
+  // ensure audio started
+  initAudio().then(() => {
+    const lms  = results.multiHandLandmarks[0];
+    const W    = canvas.width, H = canvas.height;
+
+    // palm center (landmark 9 = middle finger base)
+    const palm = lms[9];
+    const cx   = (1 - palm.x) * W;
+    const cy   = palm.y * H;
+    handCX = cx; handCY = cy;
+
+    // X → frequency (mirrored: left side = bass)
+    const normX = 1 - palm.x;               // 0 left, 1 right
+    const freq  = quantize(normX);
+
+    // Y → volume
+    const normY = 1 - palm.y;               // 0 bottom, 1 top
+    const vol   = Math.max(0, Math.min(1, normY));
+
+    // spread: thumb tip (4) ↔ pinky tip (20)
+    const thumb  = lms[4];
+    const pinky  = lms[20];
+    const spread = Math.hypot(thumb.x - pinky.x, thumb.y - pinky.y) * 3.5;
+    const spreadN = Math.max(0, Math.min(1, spread));
+
+    // color hue
+    currentHue = freqToHue(freq);
+
+    // update synth
+    const now = Tone.now();
+    const dB  = -48 + vol * 34;
+    synth.volume.linearRampToValueAtTime(dB, now + 0.05);
+    synth.frequency.linearRampToValueAtTime(freq, now + 0.04);
+    chorus.wet.linearRampToValueAtTime(spreadN * 0.8, now + 0.08);
+    chorus.depth = spreadN * 0.7;
+
+    if (!handVisible) {
+      synth.triggerAttack(freq, now + 0.01);
+      handVisible = true;
+      onboarding.classList.add('hidden');
+      hudEl.classList.add('visible');
+    }
+
+    // HUD bars
+    barFreq.style.height   = (normX * 100) + '%';
+    barVol.style.height    = (vol  * 100) + '%';
+    barSpread.style.height = (spreadN * 100) + '%';
+
+    // note name
+    const name = noteNameFromFreq(freq);
+    noteEl.textContent = name;
+    noteEl.style.opacity = vol > 0.05 ? 1 : 0;
+    noteEl.style.color = `hsl(${currentHue}, 70%, 85%)`;
+
+    // skeleton
+    drawSkeleton(lms, currentHue, 0.55);
+  });
+}
+
+// init MediaPipe
+const hands = new Hands({
+  locateFile: file =>
+    `https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1646424915/${file}`
+});
+hands.setOptions({
+  maxNumHands:         1,
+  modelComplexity:     1,
+  minDetectionConfidence: 0.75,
+  minTrackingConfidence:  0.6
+});
+hands.onResults(onResults);
+
+const camera = new Camera(videoEl, {
+  onFrame: async () => { await hands.send({ image: videoEl }); },
+  width: 640, height: 480
+});
+camera.start();
+</script>
+</body>
+</html>
